@@ -10,6 +10,9 @@ namespace=${3:-${NAMESPACE}}
 
 path=$(dirname "$0")
 
+# Окно Circuit Breaker в gateway (5 с) + запас на распространение endpoint по нодам.
+SERVICE_SETTLE_SECONDS=10
+
 timed() {
   end=$(date +%s)
   dt=$(($end - $1))
@@ -47,6 +50,13 @@ step() {
     kubectl wait pod -n "$namespace" -l app.kubernetes.io/name="$deployment" --for=delete --timeout=120s
   else
     kubectl rollout status deployment "$deployment" -n "$namespace" --timeout=120s
+    # Под готов, но kube-proxy прописывает его endpoint на нодах с задержкой ~1–2 с.
+    # Если в это окно gateway повторит отложенный запрос (retry-очередь), он получит
+    # connection refused и снова откроет Circuit Breaker на 5 с. Ждём endpoint и
+    # дольше окна breaker, чтобы step начинался с уже доступного сервиса.
+    kubectl wait endpoints "$deployment" -n "$namespace" \
+      --for=jsonpath='{.subsets[0].addresses[0].ip}' --timeout=60s
+    sleep "$SERVICE_SETTLE_SECONDS"
   fi
 
   newman run \

@@ -17,6 +17,11 @@ jobs:
   build:
     name: Autograding
     runs-on: ubuntu-latest
+    # education/autograding публикует результат как check run — нужен checks: write.
+    permissions:
+      contents: read
+      checks: write
+      actions: read
     # Деплои в один namespace не должны идти параллельно.
     concurrency: k8s-deploy
 
@@ -107,9 +112,14 @@ jobs:
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
 
-      - name: Deploy Postgres
-        timeout-minutes: 5
+      # Тестовый сценарий меняет данные (берёт книги, двигает рейтинг), а PVC переживает
+      # helm upgrade. Чтобы каждый прогон начинался с одинакового состояния, как
+      # `docker compose up` в ЛР3, пересоздаём Postgres вместе с томом.
+      - name: Deploy Postgres (fresh database)
+        timeout-minutes: 6
         run: |
+          helm uninstall postgres --namespace "$NAMESPACE" --wait --ignore-not-found
+          kubectl delete pvc data-postgres-0 -n "$NAMESPACE" --ignore-not-found --wait
           helm upgrade --install postgres k8s/postgres \
             --namespace "$NAMESPACE" \
             --set auth.postgresPassword="$POSTGRES_PASSWORD" \
@@ -132,6 +142,14 @@ jobs:
               --set image.tag="${IMAGE_TAG}" \
               --wait --timeout 3m
             echo "::endgroup::"
+          done
+          # При повторном прогоне того же коммита helm ничего не перекатит, а базу мы
+          # пересоздали — перезапускаем сервисы, чтобы они создали таблицы и seed-данные.
+          for svc in $SERVICES; do
+            kubectl rollout restart deployment "$svc" -n "$NAMESPACE"
+          done
+          for svc in $SERVICES; do
+            kubectl rollout status deployment "$svc" -n "$NAMESPACE" --timeout=3m
           done
         env:
           DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
