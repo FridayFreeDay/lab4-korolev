@@ -1,0 +1,6 @@
+name: library
+image:
+  repository: dockerhub-user/lab4-library   # в CI переопределяется через --set image.repository
+port: 8060
+database:
+  name: libraries

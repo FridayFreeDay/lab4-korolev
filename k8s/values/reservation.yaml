@@ -1,0 +1,6 @@
+name: reservation
+image:
+  repository: dockerhub-user/lab4-reservation   # в CI переопределяется через --set image.repository
+port: 8070
+database:
+  name: reservations

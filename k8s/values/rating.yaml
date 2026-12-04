@@ -1,0 +1,6 @@
+name: rating
+image:
+  repository: dockerhub-user/lab4-rating   # в CI переопределяется через --set image.repository
+port: 8050
+database:
+  name: ratings
